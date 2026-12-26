@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -25,6 +24,7 @@ func bench(args []string) error {
 	base := flags.String("base", "", "`file` in fvecs format to take the vectors from instead")
 	query := flags.String("query", "", "`file` in fvecs format with the queries")
 	truth := flags.String("truth", "", "`file` in ivecs format with the right answers. Without it, they are computed.")
+	most := flags.Int("queries", 1000, "how many queries to use at most")
 	k := flags.Int("k", 10, "how many neighbours to look for")
 	batch := flags.Int("batch", 1000, "how many points to add at once")
 	parent := flags.String("dir", "", "`directory` for the database, which is deleted afterwards. The default is the one for temporary files.")
@@ -43,6 +43,7 @@ func bench(args []string) error {
 			return err
 		}
 	}
+	queries = queries[:min(len(queries), *most)]
 	var want [][]uint32
 	if *truth != "" {
 		var err error
@@ -107,41 +108,45 @@ func bench(args []string) error {
 		return err
 	}
 
-	// run searches with one goroutine and then with one for each processor.
+	// run checks the answers, then measures with one goroutine and with one for
+	// each processor.
 	run := func(name string, want [][]uint32, make func(q []float32) neargraph.Query) error {
-		hits, total := 0, 0
-		scanned := 0
-		times := []time.Duration{}
-		start := time.Now()
+		hits, total, scanned := 0, 0, 0
 		for i, q := range queries {
-			t := time.Now()
 			res, plan, err := c.Explain(make(q))
-			times = append(times, time.Since(t))
 			if err != nil {
 				return err
 			}
 			if plan.Scanned {
 				scanned++
 			}
-			total += min(*k, len(want[i]))
+			right := want[i][:min(*k, len(want[i]))]
+			total += len(right)
 			for _, h := range res {
 				slot, _ := strconv.Atoi(h.ID)
-				if slices.Contains(want[i][:min(*k, len(want[i]))], uint32(slot)) {
+				if slices.Contains(right, uint32(slot)) {
 					hits++
 				}
 			}
 		}
+		var times []time.Duration
+		start := time.Now()
+		for _, q := range queries {
+			t := time.Now()
+			c.Search(make(q))
+			times = append(times, time.Since(t))
+		}
 		one := float64(len(queries)) / time.Since(start).Seconds()
 		slices.Sort(times)
-		const rounds = 4
+		rounds := max(1, 4000/len(queries))
 		start = time.Now()
 		data.Parallel(rounds*len(queries), func(i int) { c.Search(make(queries[i%len(queries)])) })
-		all := rounds * float64(len(queries)) / time.Since(start).Seconds()
-		fmt.Printf("%-16s %6.4f %12.0f %12.0f %9.3f %9.3f %7.0f%%\n", name, float64(hits)/float64(total), one, all,
-			ms(times[len(times)/2]), ms(times[int(math.Ceil(0.99*float64(len(times))))-1]), 100*float64(scanned)/float64(len(queries)))
+		all := float64(rounds*len(queries)) / time.Since(start).Seconds()
+		fmt.Printf("%-14s %8.4f %12.0f %12.0f %9.3f %9.3f %8.0f%%\n", name, float64(hits)/float64(total), one, all,
+			ms(times[len(times)/2]), ms(times[len(times)*99/100]), 100*float64(scanned)/float64(len(queries)))
 		return nil
 	}
-	fmt.Printf("\n%-16s %6s %12s %12s %9s %9s %8s\n", "", "recall", "1 thread/s", "all/s", "p50 ms", "p99 ms", "scanned")
+	fmt.Printf("\n%-14s %8s %12s %12s %9s %9s %9s\n", "", "recall", "1 thread/s", "all/s", "p50 ms", "p99 ms", "scanned")
 	for _, ef := range []int{16, 32, 64, 128, 256} {
 		err := run(fmt.Sprint("ef ", ef), want, func(q []float32) neargraph.Query {
 			return neargraph.Query{Vector: q, K: *k, Ef: ef}
