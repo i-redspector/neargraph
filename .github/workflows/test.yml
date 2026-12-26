@@ -1,0 +1,24 @@
+name: test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test -v ./...
+      - run: go test -race -short -timeout 20m ./...
+      - run: go test -run '^$' -fuzz FuzzCheckpoint -fuzztime 30s -fuzzminimizetime 1x .
+      - run: go test -run '^$' -fuzz FuzzRead -fuzztime 30s -fuzzminimizetime 1x ./internal/wal

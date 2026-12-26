@@ -1,0 +1,21 @@
+# Measures with SIFT1M, a million image descriptors that are widely used for
+# this, from http://corpus-texmex.irisa.fr/
+name: sift
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/sift.yml]
+permissions:
+  contents: read
+jobs:
+  sift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: go build ./cmd/neargraph
+      - run: curl -fsS --retry 5 ftp://ftp.irisa.fr/local/texmex/corpus/sift.tar.gz | tar xz
+      - run: lscpu | grep "Model name"
+      - run: ./neargraph bench -base sift/sift_base.fvecs -query sift/sift_query.fvecs -truth sift/sift_groundtruth.ivecs
