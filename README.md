@@ -97,11 +97,28 @@ All of them must be met.
   as many of the nearest points as in a graph that is built at once.
 - `go test -fuzz FuzzCheckpoint .` damages checkpoints and repairs the checksums.
 
+They pass on Linux with x86-64 and arm64 and on macOS with arm64.
+
 ## Speed
 
-Virtual machine with 4 processors (Xeon, 2.1 GHz). 1,000,000 made-up vectors with
-128 elements in 256 clusters, searches for the 10 nearest. Recall is the share of
-them that a search finds. With `ef` you choose between fast and thorough.
+Searches for the 10 nearest of a million vectors. Recall is the share of them that
+a search finds. With `ef` you choose between fast and thorough.
+
+[SIFT1M](http://corpus-texmex.irisa.fr/) has 1,000,000 vectors with 128 elements
+that describe parts of real images. On a GitHub Actions machine with 4 processors:
+
+| | recall | searches/s, 1 thread | searches/s, 4 threads | median |
+|---|---|---|---|---|
+| ef 32 | 89.4 % | 11400 | 31000 | 0.09 ms |
+| ef 64, the default | 95.9 % | 6500 | 17900 | 0.16 ms |
+| ef 128 | 98.9 % | 3600 | 10000 | 0.28 ms |
+| ef 256 | 99.8 % | 1900 | 5700 | 0.53 ms |
+
+Adding them in batches of 1000, each one synced, takes 181 s there.
+
+The other numbers are from a virtual machine with 4 processors (Xeon, 2.1 GHz) and
+1,000,000 made-up vectors with 128 elements in 256 clusters. These are easier to
+find.
 
 | | recall | searches/s, 1 thread | searches/s, 4 threads | median |
 |---|---|---|---|---|
@@ -113,7 +130,7 @@ them that a search finds. With `ef` you choose between fast and thorough.
 | filter, 5 % match | 100.0 % | 650 | 2600 | 1.48 ms |
 | filter, 1 % match | 100 % | 1500 | 5500 | 0.65 ms |
 
-Adding them in batches of 1000, each one synced, takes 87 s. The files have
+Adding them takes 87 s. The files have
 697 MB, and opening them takes 0.2 s.
 
 For comparison, hnswlib 0.8.0 with the same vectors and the same M and
@@ -130,7 +147,8 @@ It builds the graph in 69 s, in memory only. It was called from Python with all
 queries at once.
 
 `neargraph bench -n 1000000` does the measurements, and with `-base`, `-query`
-and `-truth` it takes data sets like SIFT1M.
+and `-truth` it takes data sets like SIFT1M, as in
+[sift.yml](.github/workflows/sift.yml).
 
 [DESIGN.md](DESIGN.md) explains how it works and why.
 
