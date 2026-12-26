@@ -1,0 +1,4 @@
+go test fuzz v1
+uint32(65)
+uint32(7)
+[]byte("{\"Config\":{\"dim\":1,\"metriC\":\"l2\",\"fields\":{\"0\":\"number\"},\"m\":4,\"ef_ConstruCtion\":10},\"points\":53,\"rows\":22,\"seCtions\":{\"data\":{\"siZe\":2731},\"data.ends\":{\"offset\":9536,\"siZe\":424},\"ids\":{\"siZe\":171},\"ids.ends\":{\"offset\":6336,\"siZe\":424},\"levels\":{\"offset\":1984,\"siZe\":53},\"links\":{\"offset\":64,\"siZe\":1908},\"upper\":{\"offset\":2304,\"siZe\":440},\"uppers\":{\"offset\":2048,\"siZe\":212},\"vectors\":{\"siZe\":3392}}}")
