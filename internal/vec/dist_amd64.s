@@ -1,0 +1,137 @@
+#include "textflag.h"
+
+// func dist4AVX512(q, a, b, c, d *float32, n int, out *[4]float32)
+TEXT ·dist4AVX512(SB), NOSPLIT, $0-56
+	MOVQ q+0(FP), SI
+	MOVQ a+8(FP), R8
+	MOVQ b+16(FP), R9
+	MOVQ c+24(FP), R10
+	MOVQ d+32(FP), R11
+	MOVQ n+40(FP), CX
+	MOVQ out+48(FP), DI
+	VPXORD Z0, Z0, Z0
+	VPXORD Z1, Z1, Z1
+	VPXORD Z2, Z2, Z2
+	VPXORD Z3, Z3, Z3
+	XORQ AX, AX
+
+loop:
+	VMOVUPS (SI)(AX*4), Z4
+	VSUBPS (R8)(AX*4), Z4, Z5
+	VSUBPS (R9)(AX*4), Z4, Z6
+	VSUBPS (R10)(AX*4), Z4, Z7
+	VSUBPS (R11)(AX*4), Z4, Z8
+	VFMADD231PS Z5, Z5, Z0
+	VFMADD231PS Z6, Z6, Z1
+	VFMADD231PS Z7, Z7, Z2
+	VFMADD231PS Z8, Z8, Z3
+	ADDQ $16, AX
+	CMPQ AX, CX
+	JLT  loop
+
+	// Fold each sum from 16 lanes to 8.
+	VEXTRACTF64X4 $1, Z0, Y5
+	VEXTRACTF64X4 $1, Z1, Y6
+	VEXTRACTF64X4 $1, Z2, Y7
+	VEXTRACTF64X4 $1, Z3, Y8
+	VADDPS Y5, Y0, Y0
+	VADDPS Y6, Y1, Y1
+	VADDPS Y7, Y2, Y2
+	VADDPS Y8, Y3, Y3
+	VHADDPS Y1, Y0, Y0
+	VHADDPS Y3, Y2, Y2
+	VHADDPS Y2, Y0, Y0
+	VEXTRACTF128 $1, Y0, X1
+	VADDPS X1, X0, X0
+	VMOVUPS X0, (DI)
+	VZEROUPPER
+	RET
+
+// func dist4AVX2(q, a, b, c, d *float32, n int, out *[4]float32)
+TEXT ·dist4AVX2(SB), NOSPLIT, $0-56
+	MOVQ q+0(FP), SI
+	MOVQ a+8(FP), R8
+	MOVQ b+16(FP), R9
+	MOVQ c+24(FP), R10
+	MOVQ d+32(FP), R11
+	MOVQ n+40(FP), CX
+	MOVQ out+48(FP), DI
+	VXORPS Y0, Y0, Y0
+	VXORPS Y1, Y1, Y1
+	VXORPS Y2, Y2, Y2
+	VXORPS Y3, Y3, Y3
+	XORQ AX, AX
+
+loop:
+	VMOVUPS (SI)(AX*4), Y4
+	VSUBPS (R8)(AX*4), Y4, Y5
+	VSUBPS (R9)(AX*4), Y4, Y6
+	VSUBPS (R10)(AX*4), Y4, Y7
+	VSUBPS (R11)(AX*4), Y4, Y8
+	VFMADD231PS Y5, Y5, Y0
+	VFMADD231PS Y6, Y6, Y1
+	VFMADD231PS Y7, Y7, Y2
+	VFMADD231PS Y8, Y8, Y3
+	ADDQ $8, AX
+	CMPQ AX, CX
+	JLT  loop
+
+	VHADDPS Y1, Y0, Y0
+	VHADDPS Y3, Y2, Y2
+	VHADDPS Y2, Y0, Y0
+	VEXTRACTF128 $1, Y0, X1
+	VADDPS X1, X0, X0
+	VMOVUPS X0, (DI)
+	VZEROUPPER
+	RET
+
+// func prefetch(p *float32, n int)
+TEXT ·prefetch(SB), NOSPLIT, $0-16
+	MOVQ p+0(FP), AX
+	MOVQ n+8(FP), CX
+
+line:
+	PREFETCHT0 (AX)
+	ADDQ $64, AX
+	SUBQ $16, CX
+	JG   line
+	RET
+
+// func betweenAVX2(values *float64, words int, low, high float64, out *uint64)
+TEXT ·betweenAVX2(SB), NOSPLIT, $0-40
+	MOVQ values+0(FP), SI
+	MOVQ words+8(FP), CX
+	VBROADCASTSD low+16(FP), Y0
+	VBROADCASTSD high+24(FP), Y1
+	MOVQ out+32(FP), DI
+
+word:
+	XORQ DX, DX
+	MOVQ $8, R8
+
+eight:
+	VMOVUPD (SI), Y2
+	VMOVUPD 32(SI), Y3
+	VCMPPD $0x1d, Y0, Y2, Y4 // GE, false for NaN
+	VCMPPD $0x12, Y1, Y2, Y2 // LE, false for NaN
+	VCMPPD $0x1d, Y0, Y3, Y5
+	VCMPPD $0x12, Y1, Y3, Y3
+	VANDPD Y4, Y2, Y2
+	VANDPD Y5, Y3, Y3
+	VMOVMSKPD Y2, AX
+	VMOVMSKPD Y3, BX
+	SHLQ $4, BX
+	ORQ BX, AX
+	SHLQ $56, AX
+	SHRQ $8, DX
+	ORQ AX, DX
+	ADDQ $64, SI
+	DECQ R8
+	JNZ  eight
+
+	MOVQ DX, (DI)
+	ADDQ $8, DI
+	DECQ CX
+	JNZ  word
+	VZEROUPPER
+	RET
